@@ -21,7 +21,7 @@ Anthropic, поэтому агент говорит с ним так же, ка�
 |---|---|
 | `GET /health` | `200`, когда CLI найден и достаточно новый, иначе `503`: `{"status","module","cli","auth","route","detail"}`; `auth` — `login`, `token`, `none` или `metered` |
 | `GET /auth/status` | то же с планом и признаком, ждёт ли вход своего кода |
-| `POST /auth/login` | запускает `claude auth login`, отвечает `{"url": "…"}` — ссылку открывает владелец |
+| `POST /auth/login` | запускает `claude auth login`, отвечает `{"url": "…"}` — ссылку открывает владелец агента |
 | `POST /auth/login/code` | тело `{"code": "…"}` — код со страницы; `200` с новым состоянием, `422`, если CLI код не принял |
 | `POST /auth/logout` | убирает вход |
 | `POST /v1/messages` | один вызов модели по подписке в форме Messages API: поток событий при `"stream": true`, иначе одно сообщение. Ошибки — в форме и со статусом API |
