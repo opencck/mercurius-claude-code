@@ -7,7 +7,7 @@ Claude по подписке для агента. Сервис запускае�
 Anthropic, поэтому агент говорит с ним так же, как с Anthropic. Цикл агента, инструменты, подтверждения и память
 остаются у агента; CLI — только транспорт, а вход принадлежит самому CLI.
 
-Это необязательный сервис [Меркурия](https://github.com/opencck/mercurius), но работает и сам по себе.
+Это необязательный сервис [Меркуриуса (Меркурия)](https://github.com/opencck/mercurius), но работает и сам по себе.
 
 **Состояние: в разработке.** Здоровье, вход и один вызов модели (`/v1/messages`) работают на подставном CLI и
 подставном API. Маршрут к API через прокси, лимиты подписки и кеш промпта — следующими коммитами.
@@ -104,7 +104,7 @@ docker run --rm -e CLAUDE_CODE_TOKEN=$(openssl rand -hex 32) -v claude-login:/da
 
 Версия Claude Code закреплена аргументом сборки `CLAUDE_CODE_VERSION`.
 
-В Меркурии сервис — в профиле compose `claude-code`: добавить его в `COMPOSE_PROFILES`, задать в `.env`
+В Меркуриусе сервис — в профиле compose `claude-code`: добавить его в `COMPOSE_PROFILES`, задать в `.env`
 `CLAUDE_CODE_TOKEN` и `CLAUDE_CODE_URL=http://claude-code:8094`.
 
 ## Разработка

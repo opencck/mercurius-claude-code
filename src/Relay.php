@@ -31,7 +31,7 @@ use Throwable;
  * the application is one request of the subscription. The request of the CLI goes on as the CLI made it, with its own
  * sign-in; the headers pass through memory and are never written anywhere.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/admission.py@269ddcb:L880-L990 (do_POST) —
  *      the route of the call, the refusal of a request with Origin, the answer to a used permit, the headers that are
  *      not passed on, the answer streamed back as it comes. One server for all calls instead of a server per call;
@@ -127,7 +127,7 @@ final class Relay {
         }
         try {
             $payload = $request->getBody()->buffer($admission->cancellation(), self::MAX_BODY);
-            // spec: brief/models.md#claude-по-подписке — the prefix the next request repeats keeps its cache
+            // spec: brief/models.md#лимиты-подписки-и-переход-на-модель-категории — the prefix the next request repeats keeps its cache
             $payload = PromptCache::shape($payload, $admission->queried, $admission->oneShot, $admission->unrestored);
             $query = $request->getUri()->getQuery();
             $outgoing = new ClientRequest($this->upstream . '/v1/messages' . ($query === '' ? '' : '?' . $query), 'POST', $payload);

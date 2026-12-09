@@ -11,7 +11,7 @@ use stdClass;
 /**
  * The answer of the API to one call, started: either the events as they come, or the whole message at the end.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  */
 final class Answer {
     public readonly ?string $requestId;

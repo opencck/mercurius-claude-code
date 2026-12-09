@@ -2,8 +2,8 @@
 
 # mercurius-claude-code
 
-为代理提供订阅版 Claude。该服务把未经修改的官方 [Claude Code](https://code.claude.com) CLI 当作单次模型调用的一次性客户端来运行，并以
-Anthropic Messages API 的形式应答，因此代理与它对话的方式和与 Anthropic 对话相同。代理循环、工具、确认和记忆都留在代理一侧；CLI
+为智能体提供订阅版 Claude。该服务把未经修改的官方 [Claude Code](https://code.claude.com) CLI 当作单次模型调用的一次性客户端来运行，并以
+Anthropic Messages API 的形式应答，因此智能体与它对话的方式和与 Anthropic 对话相同。智能体循环、工具、确认和记忆都留在智能体一侧；CLI
 只是传输通道，登录归 CLI 自己所有。
 
 它是 [Mercurius](https://github.com/opencck/mercurius) 的可选服务，也可以单独使用。
@@ -19,7 +19,7 @@ Anthropic Messages API 的形式应答，因此代理与它对话的方式和与
 |---|---|
 | `GET /health` | CLI 已找到且版本足够新时为 `200`，否则 `503`：`{"status","module","cli","auth","route","detail"}`；`auth` 为 `login`、`token`、`none` 或 `metered` |
 | `GET /auth/status` | 同上，另有套餐以及是否有登录在等待验证码 |
-| `POST /auth/login` | 启动 `claude auth login`，返回 `{"url": "…"}` — 由主人打开的链接 |
+| `POST /auth/login` | 启动 `claude auth login`，返回 `{"url": "…"}` — 由智能体所有者打开的链接 |
 | `POST /auth/login/code` | 请求体 `{"code": "…"}` — 页面上的验证码；成功 `200` 并返回新状态，CLI 未接受时 `422` |
 | `POST /auth/logout` | 移除登录 |
 | `POST /v1/messages` | 按订阅进行的一次模型调用，形式与 Messages API 相同：`"stream": true` 时为事件流，否则为一条消息。错误的形式和状态码与 API 一致 |

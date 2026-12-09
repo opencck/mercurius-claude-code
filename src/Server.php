@@ -28,7 +28,7 @@ use Throwable;
  * GET /v1/models lists the models the service knows by name; GET /usage is the usage of the plan, asked from the
  * CLI without a model call.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * spec: brief/skills-mcp.md#здоровье-сервиса — health is a check of the work, not of the port
  */
 final class Server {

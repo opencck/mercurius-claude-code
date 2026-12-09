@@ -9,7 +9,7 @@ namespace Mercurius\ClaudeCode;
  * a local address the CLI gives the long window only to a model named with `[1m]`, so the suffix is added to the
  * models pinned here; a model that is not pinned goes to the CLI as it was named and fails there, not by a guess.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#модели-цена-и-одновременные-вызовы-claude
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/model_catalog.py@269ddcb:L2-L92
  *      (CONTEXT_WINDOWS, ACCESS_GATED, MANDATORY_THINKING, ALIASES, _route_base, native_model,
  *      accepts_thinking_disable, supports_adaptive_thinking) — the same table and rules; the vendor prefix of

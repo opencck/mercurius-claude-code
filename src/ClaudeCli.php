@@ -20,7 +20,7 @@ use function Amp\ByteStream\buffer;
  * The official Claude Code CLI as the service runs it: found, of which version, and how it would sign in. The CLI is
  * never changed and its sign-in files are never read: every answer here is the CLI's own.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#вход-в-подписку-claude
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk_setup.py@269ddcb:L424-L453
  *      (setup_status) — `auth status` as JSON: loggedIn, authMethod, apiProvider, subscriptionType; a sign-in by an API
  *      key or a cloud backend is "logged in" for the CLI and is not the subscription for us (L49-L53, _METERED_AUTH)

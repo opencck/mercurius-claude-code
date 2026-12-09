@@ -11,7 +11,7 @@ use stdClass;
  * union of an optional field, and an object always has `properties`. The combinators at the top are hints; the
  * application checks the arguments of a call itself. Nested unions of real variants stay.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk.py@269ddcb:L286-L301
  *      (normalize_input_schema) — the same three rules
  * ref: references/hermes-agent/tools/schema_sanitizer.py@e96221fa:L192-L223 (_is_null_branch, _carry_union_meta,

@@ -17,7 +17,7 @@ use Throwable;
  * mark moves to the last block the next request repeats. What the model reads changes only by that context of the
  * CLI; a request whose shape is not the one expected goes as the CLI built it.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#лимиты-подписки-и-переход-на-модель-категории
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/admission.py@269ddcb:L128-L563
  *      (_plain, _breakpoints, _frame_first, stable_request_context, _opens_turn, _keep_turn_mark,
  *      pin_message_breakpoint, drop_message_breakpoints, restore_queried_turn) — the same transforms in the same

@@ -10,7 +10,7 @@ use RuntimeException;
  * A model call that gave no answer, with the HTTP status the application gets: the answer of the API as it was, or
  * the status that stands for what Claude Code said itself.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  */
 final class CallFailed extends RuntimeException {
     /**

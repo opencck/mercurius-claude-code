@@ -8,7 +8,7 @@ declare(strict_types=1);
  * application runs tools. It reads the list from the file named in the first argument and speaks JSON-RPC over
  * stdin and stdout, one message per line; it ends when the CLI closes its input.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/inert_mcp.py@269ddcb:L1-L24 — the same three
  *      methods and answers, in PHP: the image of the service has no Python
  */

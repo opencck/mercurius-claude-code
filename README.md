@@ -21,7 +21,7 @@ Every route except `/health` needs the token of the service: `Authorization: Bea
 |---|---|
 | `GET /health` | `200` when the CLI is found and new enough, else `503`: `{"status","module","cli","auth","route","detail"}`; `auth` is `login`, `token`, `none` or `metered` |
 | `GET /auth/status` | the same with the plan and whether a sign-in waits for its code |
-| `POST /auth/login` | starts `claude auth login`, answers `{"url": "…"}` — the link the owner opens |
+| `POST /auth/login` | starts `claude auth login`, answers `{"url": "…"}` — the link the agent owner opens |
 | `POST /auth/login/code` | body `{"code": "…"}` — the code from the page; `200` with the new status, `422` when the CLI did not take it |
 | `POST /auth/logout` | removes the sign-in |
 | `POST /v1/messages` | one model call by the subscription, in the form of the Messages API: a stream of events with `"stream": true`, else one message. Errors have the form and the status of the API |

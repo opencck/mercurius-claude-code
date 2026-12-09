@@ -15,7 +15,7 @@ use stdClass;
  *
  * JSON objects stay objects all the way: an empty `input` or `properties` must not become a list.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk.py@269ddcb:L338-L449 (request_body)
  *      — an unknown field is refused; thinking that cannot be turned off becomes the lowest effort; the tools go into
  *      the body under the names of the CLI and into the list of the inert server. Here the request already has the

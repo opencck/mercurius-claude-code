@@ -10,7 +10,7 @@ namespace Mercurius\ClaudeCode;
  * form with a hash. In an answer the model sometimes loses the prefix or the name of the server: the application's
  * name is restored either way.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk.py@269ddcb:L424-L447 (request_body)
  *      — names are unique ASCII identifiers; longer than 50 — the first 41 characters and 8 of the hash
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk.py@269ddcb:L513-L524

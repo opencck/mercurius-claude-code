@@ -12,7 +12,7 @@ use Amp\Future;
  * The permit of one model call: Claude Code started for this call may send one request to the API, and what came
  * back is kept here — the status, the limits the API named, the events of the answer.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/admission.py@269ddcb:L703-L732 (Admission)
  *      — used, denied, the status, the id of the request, the text of an error, a random route per call
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/admission.py@269ddcb:L857-L878

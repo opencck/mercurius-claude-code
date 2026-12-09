@@ -36,7 +36,7 @@ use function Amp\File\write;
  * the CLI printed; the CLI's output is read for the acknowledgments of the history and for what the CLI says when
  * it sends nothing.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk.py@269ddcb:L996-L1072 (_run) — the
  *      files of a request (the system text, the settings with the added body, the list of tools), no MCP server
  *      without tools, the command line, one session per conversation. The inert server is a file of the image, not a

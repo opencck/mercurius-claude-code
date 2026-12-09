@@ -12,7 +12,7 @@ use stdClass;
  * tools, and the whole message is put together for a request without a stream. An answer is complete only when the
  * stream reached its end with a reason of the stop: a cut stream is an error, not an answer.
  *
- * spec: brief/models.md#claude-по-подписке
+ * spec: brief/models.md#сервис-claude-code-и-шлюз-допуска
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/admission.py@269ddcb:L566-L637 (Capture) —
  *      the same assembly of blocks, deltas and usage. Arguments of a call that do not parse make the answer
  *      incomplete here instead of dropping the call: the application has the events and decides itself
