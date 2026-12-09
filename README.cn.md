@@ -8,7 +8,7 @@ Anthropic Messages API 的形式应答，因此智能体与它对话的方式和
 
 它是 [Mercurius](https://github.com/opencck/mercurius) 的可选服务，也可以单独使用。
 
-**状态：开发中。** 健康检查、登录和单次模型调用（`/v1/messages`）已能在替身 CLI 和替身 API 上运行。经代理访问 API 的路由、订阅的限额和提示缓存随后提交。
+**状态：可用。** 健康检查、登录、模型调用（`/v1/messages`）、经代理访问 API 的路由、套餐限额和提示缓存均已完成，并在真实 CLI 上实际检验过。
 
 ## API
 

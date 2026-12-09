@@ -9,8 +9,8 @@ the agent; the CLI is only the transport, and the sign-in is the CLI's own.
 
 It is an optional service of [Mercurius](https://github.com/opencck/mercurius) and can be used on its own.
 
-**Status: in development.** Health, sign-in and one model call (`/v1/messages`) work against a stand-in CLI and a
-stand-in API. The route to the API through a proxy, the limits of the subscription and the prompt cache come next.
+**Status: working.** Health, sign-in, model calls (`/v1/messages`), the route to the API through a proxy, the limits
+of the plan and the prompt cache are done and were checked live against the real CLI.
 
 ## API
 
