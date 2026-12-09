@@ -59,7 +59,7 @@ does not count it as the subscription.
 
 ### Limits of the plan and paid use beyond it
 
-When a window of the plan is full and extra usage is on for the account, Anthropic bills further requests on top of
+When a window of the plan is full and extra usage is on for the subscription, Anthropic bills further requests on top of
 the subscription. A call says what to do then in the header `X-Claude-Extra-Usage`:
 
 | Value | What the service does |
