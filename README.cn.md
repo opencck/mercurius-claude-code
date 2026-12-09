@@ -6,13 +6,13 @@
 Anthropic Messages API 的形式应答，因此代理与它对话的方式和与 Anthropic 对话相同。代理循环、工具、确认和记忆都留在代理一侧；CLI
 只是传输通道，登录归 CLI 自己所有。
 
-它是 [Mercurius](https://github.com/opencck/mercurius) 的可选模块，也可以单独使用。
+它是 [Mercurius](https://github.com/opencck/mercurius) 的可选服务，也可以单独使用。
 
 **状态：开发中。** 健康检查、登录和单次模型调用（`/v1/messages`）已能在替身 CLI 和替身 API 上运行。经代理访问 API 的路由、订阅的限额和提示缓存随后提交。
 
 ## API
 
-除 `/health` 外，所有路由都需要模块令牌：`Authorization: Bearer <CLAUDE_CODE_TOKEN>` 或
+除 `/health` 外，所有路由都需要服务令牌：`Authorization: Bearer <CLAUDE_CODE_TOKEN>` 或
 `x-api-key: <CLAUDE_CODE_TOKEN>` — Messages API 客户端用来发送密钥的请求头。
 
 | 路由 | 响应 |

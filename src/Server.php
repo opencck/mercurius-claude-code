@@ -29,7 +29,7 @@ use Throwable;
  * CLI without a model call.
  *
  * spec: brief/models.md#claude-по-подписке
- * spec: brief/skills-mcp.md#здоровье-сервиса-модуля — health is a check of the work, not of the port
+ * spec: brief/skills-mcp.md#здоровье-сервиса — health is a check of the work, not of the port
  */
 final class Server {
     /** the application sends the token of `claude setup-token` with a request; the service never keeps it */

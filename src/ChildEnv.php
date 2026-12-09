@@ -102,7 +102,7 @@ final class ChildEnv {
         }
         if ($this->proxy !== null) {
             // the CLI's own requests take the route of the service; only the loopback (the relay) stays direct.
-            // Both spellings where names differ by case: tools read either. spec: brief/models.md#сеть-модуля-claude
+            // Both spellings where names differ by case: tools read either. spec: brief/models.md#сеть-сервиса-claude
             foreach (['HTTPS_PROXY' => $this->proxy, 'HTTP_PROXY' => $this->proxy, 'NO_PROXY' => '127.0.0.1,localhost'] as $name => $value) {
                 $extra[$name] = $value;
                 if (PHP_OS_FAMILY !== 'Windows') {

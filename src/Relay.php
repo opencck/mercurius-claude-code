@@ -36,7 +36,7 @@ use Throwable;
  *      the route of the call, the refusal of a request with Origin, the answer to a used permit, the headers that are
  *      not passed on, the answer streamed back as it comes. One server for all calls instead of a server per call;
  *      the body of the request is not rewritten and not compressed here
- * spec: brief/models.md#сеть-модуля-claude — the request leaves by the route of the service; TLS ends at the API, so
+ * spec: brief/models.md#сеть-сервиса-claude — the request leaves by the route of the service; TLS ends at the API, so
  *      a proxy on the way sees no sign-in
  */
 final class Relay {

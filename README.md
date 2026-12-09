@@ -7,14 +7,14 @@ Claude by subscription for an agent. The service runs the unmodified official
 Messages API, so an agent talks to it as it talks to Anthropic. The agent loop, tools, approvals and memory stay with
 the agent; the CLI is only the transport, and the sign-in is the CLI's own.
 
-It is an optional module of [Mercurius](https://github.com/opencck/mercurius) and can be used on its own.
+It is an optional service of [Mercurius](https://github.com/opencck/mercurius) and can be used on its own.
 
 **Status: in development.** Health, sign-in and one model call (`/v1/messages`) work against a stand-in CLI and a
 stand-in API. The route to the API through a proxy, the limits of the subscription and the prompt cache come next.
 
 ## API
 
-Every route except `/health` needs the token of the module: `Authorization: Bearer <CLAUDE_CODE_TOKEN>` or
+Every route except `/health` needs the token of the service: `Authorization: Bearer <CLAUDE_CODE_TOKEN>` or
 `x-api-key: <CLAUDE_CODE_TOKEN>` — the header a client of the Messages API sends its key in.
 
 | Route | Answer |

@@ -24,7 +24,7 @@ use function Amp\Socket\listen;
  * proxy opens tunnels through the same route. It takes CONNECT only, and only to the hosts of Anthropic on port
  * 443 — a child cannot use it to reach anything else. TLS ends at Anthropic: the proxy sees no token.
  *
- * spec: brief/models.md#сеть-модуля-claude
+ * spec: brief/models.md#сеть-сервиса-claude
  * ref: references/hermes-official-plugins/claude-subscription-directsdk/directsdk_setup.py@269ddcb:L756-L770
  *      (egress_env) — the CLI's own calls go the way the relay goes, and only the loopback stays direct. The plugin
  *      hands the child the address of the organisation's proxy; here the route may be VLESS, which the CLI cannot
