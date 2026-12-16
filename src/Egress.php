@@ -46,7 +46,8 @@ final class Egress {
 
     /** Starts to listen on the loopback and gives the address for HTTPS_PROXY. */
     public function start(): string {
-        if ($this->server === null) {
+        $server = $this->server;
+        if ($server === null) {
             $server = listen('127.0.0.1:0');
             $this->server = $server;
             async(function () use ($server): void {
@@ -55,7 +56,7 @@ final class Egress {
                 }
             })->ignore();
         }
-        return 'http://' . $this->server->getAddress()->toString();
+        return 'http://' . $server->getAddress()->toString();
     }
 
     public function stop(): void {
