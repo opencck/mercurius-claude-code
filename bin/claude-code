@@ -101,5 +101,6 @@ $server = (new Server($cli, new Login($cli), $calls, $usage, $limits, $token, $l
 fwrite(STDERR, sprintf("claude-code listening on %s:%d\n", $host, $port));
 trapSignal([2, 15]);
 $server->stop();
+$calls->stop();
 $relay->stop();
 $egress?->stop();

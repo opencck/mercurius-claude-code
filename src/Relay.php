@@ -17,6 +17,8 @@ use Amp\Http\Server\Request;
 use Amp\Http\Server\RequestHandler\ClosureRequestHandler;
 use Amp\Http\Server\Response;
 use Amp\Http\Server\SocketHttpServer;
+use Amp\Socket\BindContext;
+use Amp\Socket\ConnectContext;
 use Amp\Socket\InternetAddress;
 use Amp\Socket\SocketConnector;
 use Generator;
@@ -73,14 +75,18 @@ final class Relay {
         $this->upstream = rtrim($upstream, '/');
         // no repeats, no redirects, no headers of its own: what leaves is the request of the CLI and nothing else
         $builder = (new HttpClientBuilder())->retry(0)->followRedirects(0)->skipDefaultUserAgent()->skipDefaultAcceptHeader()->skipAutomaticCompression();
-        if ($route !== null) {
-            $builder = $builder->usingPool(new UnlimitedConnectionPool(new DefaultConnectionFactory($route)));
-        }
-        $this->client = $builder->build();
+        // the headers and the body are two writes: held back for the acknowledgment of the first, the second waits a round trip
+        $this->client = $builder->usingPool(new UnlimitedConnectionPool(new DefaultConnectionFactory($route, (new ConnectContext())->withTcpNoDelay())))->build();
     }
 
     /** Opens a permit for one call and gives the address the CLI of this call gets as the address of the API. */
     public function admit(Admission $admission): string {
+        $this->open[$admission->route] = $admission;
+        return $this->address($admission->route);
+    }
+
+    /** The address of a call; until the call is admitted, a request to it is answered 404 here. */
+    public function address(string $route): string {
         if ($this->server === null) {
             $server = SocketHttpServer::createForDirectAccess(
                 $this->logger,
@@ -90,13 +96,12 @@ final class Relay {
                 concurrencyLimit: 256,
                 httpDriverFactory: new DefaultHttpDriverFactory($this->logger, streamTimeout: 900, connectionTimeout: 900, bodySizeLimit: self::MAX_BODY, http2Enabled: false),
             );
-            $server->expose(new InternetAddress('127.0.0.1', 0));
+            $server->expose(new InternetAddress('127.0.0.1', 0), (new BindContext())->withTcpNoDelay());
             $server->start(new ClosureRequestHandler($this->respond(...)), new DefaultErrorHandler());
             $this->address = 'http://' . $server->getServers()[0]->getAddress()->toString();
             $this->server = $server;
         }
-        $this->open[$admission->route] = $admission;
-        return $this->address . '/admit/' . $admission->route;
+        return $this->address . '/admit/' . $route;
     }
 
     public function release(Admission $admission): void {
@@ -142,6 +147,10 @@ final class Relay {
             $outgoing->setBodySizeLimit(self::MAX_BODY);
             $outgoing->setTransferTimeout(3600.0);
             $outgoing->setInactivityTimeout($this->idleSeconds);
+            // spec: services/claude-code/BRIEF.md#лимиты-и-доплата — nothing leaves before the limits of the plan let it
+            if ($admission->gate?->await($admission->cancellation()) === false) {
+                return self::error(HttpStatus::BAD_REQUEST, 'invalid_request_error', 'The limits of the plan did not let the request go.');
+            }
             $admission->times->mark('sent');
             $response = $this->client->request($outgoing, $admission->cancellation());
         } catch (Throwable $e) {

@@ -91,7 +91,9 @@ final class Limits {
             if ($limits === null) {
                 throw self::refused('The state of the plan limits is unknown (' . $reason . '), and paid use beyond the plan is not allowed, so the request was not sent.', null, $now);
             }
-            $known = $this->observeUsage($key, $limits, $reserve);
+            // a call that ended while the CLI was asked may have crossed the limit: its word is newer than this answer
+            $told = $this->state[$key] ?? null;
+            $known = $told !== null && $told['using'] ? $told : $this->observeUsage($key, $limits, $reserve);
         }
         if ($known['using']) {
             $what = $reserve < 100
@@ -195,6 +197,11 @@ final class Limits {
         } finally {
             unset($this->asking[$key]);
         }
+    }
+
+    /** Whether `admit` answers at once, without a question to the CLI. */
+    public function settled(#[SensitiveParameter] ?string $oauthToken, string $policy): bool {
+        return $policy !== self::STOP || $this->known($oauthToken) !== null;
     }
 
     /** @return ?array{using: bool, resetsAt: ?float, until: float} the state that still stands */

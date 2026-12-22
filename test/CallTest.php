@@ -232,7 +232,7 @@ final class CallTest extends AsyncTestCase {
 
         self::assertSame(['message', 'end_turn', [['type' => 'text', 'text' => 'Done']]], [$message['type'], $message['stop_reason'], $message['content']]);
         self::assertSame(['input_tokens' => 12, 'cache_read_input_tokens' => 3, 'output_tokens' => 7], $message['usage']);
-        $env = $this->file('env.json');
+        $env = $this->file('call-env.json');
         self::assertIsString($env['ANTHROPIC_BASE_URL']);
         self::assertMatchesRegularExpression('~^http://127\.0\.0\.1:\d+/admit/[0-9a-f]{48}$~', $env['ANTHROPIC_BASE_URL']);
         self::assertSame(['false', '0', '1', '1', 'off', '1', '1', '64', 'mercurius'], [
@@ -458,6 +458,91 @@ final class CallTest extends AsyncTestCase {
         self::assertSame('Third', self::firstText($third));
     }
 
+    /** @return array<string, mixed> a request whose answer asks for a tool, or the one that brings its result */
+    private static function step(string $result = '', string $first = 'Weather?'): array {
+        $messages = [['role' => 'user', 'content' => 'Hi'], ['role' => 'assistant', 'content' => 'Hello'], ['role' => 'user', 'content' => $first]];
+        if ($result !== '') {
+            $messages[] = ['role' => 'assistant', 'content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'weather', 'input' => (object) ['city' => 'Omsk']]]];
+            $messages[] = ['role' => 'user', 'content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => $result]]];
+        }
+        return ['model' => 'sonnet', 'system' => 'S', 'tools' => [['name' => 'weather', 'description' => 'd', 'input_schema' => ['type' => 'object']]], 'messages' => $messages];
+    }
+
+    /** @return array{status: int, body: string} an answer that asks for a tool */
+    private static function toolAnswer(): array {
+        return ['status' => 200, 'body' => self::sse([
+            ['type' => 'message_start', 'message' => ['id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-sonnet-5-5', 'content' => [], 'stop_reason' => null, 'usage' => ['input_tokens' => 12, 'output_tokens' => 1]]],
+            ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'mcp__mercurius__weather', 'input' => (object) []]],
+            ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'input_json_delta', 'partial_json' => '{"city":"Omsk"}']],
+            ['type' => 'content_block_stop', 'index' => 0],
+            ['type' => 'message_delta', 'delta' => ['stop_reason' => 'tool_use', 'stop_sequence' => null], 'usage' => ['output_tokens' => 7]],
+            ['type' => 'message_stop'],
+        ])];
+    }
+
+    /** How many times the CLI was started for a call. */
+    private function starts(): int {
+        return strlen((string) @file_get_contents($this->dir . '/starts'));
+    }
+
+    private function waitForStarts(int $count): void {
+        for ($i = 0; $i < 100 && $this->starts() < $count; $i++) {
+            delay(0.05);
+        }
+        self::assertSame($count, $this->starts());
+        // the history is taken in the background
+        delay(0.3);
+    }
+
+    /** spec: services/claude-code/BRIEF.md#процесс-впрок */
+    public function testAfterAnAnswerWithAToolTheNextCallFindsItsProcessStarted(): void {
+        $server = $this->server();
+        $this->script = [self::toolAnswer(), ['status' => 200, 'body' => self::sse(self::text('Snow'))]];
+
+        self::assertSame(200, $this->call($server, self::step())->getStatus());
+        $this->waitForStarts(2);
+        self::assertCount(1, $this->seen, 'a process that waits sends nothing');
+
+        self::assertSame('Snow', self::firstText($this->call($server, self::step('-20'))));
+        self::assertSame(2, $this->starts(), 'the second call started no process of its own');
+        $ahead = $this->seen[1]['body'];
+
+        // the same call by a process of its own: the request to the API is the same
+        $this->script = [['status' => 200, 'body' => self::sse(self::text('Snow'))]];
+        $plain = $this->server();
+        self::assertSame('Snow', self::firstText($this->call($plain, self::step('-20'))));
+        self::assertSame($this->seen[2]['body'], $ahead);
+        delay(0.5);
+        self::assertSame([], glob($this->dir . '/tmp/claude-code-*'), 'the files of both are gone');
+    }
+
+    public function testAProcessOfAnotherHistoryIsPutAway(): void {
+        $server = $this->server();
+        $this->script = [self::toolAnswer(), ['status' => 200, 'body' => self::sse(self::text('Snow'))]];
+        $this->call($server, self::step());
+        $this->waitForStarts(2);
+
+        $other = self::step('-20');
+        /** @var list<array<string, mixed>> $messages */
+        $messages = $other['messages'];
+        $messages[1] = ['role' => 'assistant', 'content' => 'Another greeting'];
+        self::assertSame('Snow', self::firstText($this->call($server, [...$other, 'messages' => $messages])));
+        self::assertSame(3, $this->starts());
+        self::assertStringContainsString('Another greeting', $this->seen[1]['raw']);
+        delay(0.5);
+        self::assertSame([], glob($this->dir . '/tmp/claude-code-*'));
+    }
+
+    public function testTheLimitsAreCheckedForACallThatFoundItsProcess(): void {
+        $server = $this->server();
+        file_put_contents($this->dir . '/rate-limit.json', json_encode(['rateLimitType' => 'five_hour', 'isUsingOverage' => true, 'resetsAt' => 1893456000], JSON_THROW_ON_ERROR));
+        $this->script = [self::toolAnswer(), ['status' => 200, 'body' => self::sse(self::text('Paid'))]];
+        $this->call($server, self::step());
+        $this->waitForStarts(2);
+        self::assertSame(429, $this->call($server, self::step('-20'))->getStatus());
+        self::assertCount(1, $this->seen);
+    }
+
     public function testTheUsageOfThePlanIsAskedFromTheCliWithoutAModelCall(): void {
         $server = $this->server();
         file_put_contents($this->dir . '/usage.json', json_encode(['limits' => [['kind' => 'session', 'percent' => 100, 'resets_at' => '2030-01-01T00:00:00Z'], ['kind' => 'weekly_all', 'percent' => 40, 'resets_at' => '2030-01-05T00:00:00Z']], 'extra_usage' => ['is_enabled' => true]], JSON_THROW_ON_ERROR));
@@ -492,9 +577,10 @@ final class CallTest extends AsyncTestCase {
         self::assertSame(['rate_limit_error', 1893456000], [$error['error']['type'], $error['error']['resets_at']]);
         self::assertStringContainsString('2030-01-01T00:00:00Z', $error['error']['message']);
         self::assertSame([], $this->seen, 'nothing was sent and nothing was billed');
-        self::assertFileDoesNotExist($this->dir . '/args.json', 'the CLI was not started for the call');
 
+        @unlink($this->dir . '/args.json');
         $this->call($server, $body);
+        self::assertFileDoesNotExist($this->dir . '/args.json', 'a known limit refuses before the CLI starts');
         self::assertSame('1', file_get_contents($this->dir . '/usage-count'), 'the state stands until the window reopens: the CLI is not asked again');
 
         self::assertSame('Paid', self::firstText($this->call($server, $body, [Server::EXTRA_USAGE_HEADER => 'allow'])));
@@ -529,12 +615,11 @@ final class CallTest extends AsyncTestCase {
         file_put_contents($this->dir . '/rate-limit.json', json_encode(['rateLimitType' => 'five_hour', 'overageStatus' => 'allowed', 'isUsingOverage' => true, 'resetsAt' => 1893456000], JSON_THROW_ON_ERROR));
 
         self::assertSame('The one that crossed the limit', self::firstText($this->call($server, $body)));
-        // the CLI of the first call is put away in the background: its word is taken when it ends
-        $next = $this->call($server, $body);
-        for ($i = 0; $i < 50 && $next->getStatus() !== 429; $i++) {
+        // the CLI ends in the background: its word about the windows comes after the answer
+        for ($i = 0; $i < 100 && glob($this->dir . '/tmp/claude-code-*') !== []; $i++) {
             delay(0.1);
-            $next = $this->call($server, $body);
         }
+        $next = $this->call($server, $body);
         self::assertSame(429, $next->getStatus(), 'the request that crossed the limit was billed; the next one is refused');
         self::assertSame('1893456000', $next->getHeader('anthropic-ratelimit-unified-reset'));
         self::assertSame('1', file_get_contents($this->dir . '/usage-count'), 'the event of the call was enough: no second question to the CLI');

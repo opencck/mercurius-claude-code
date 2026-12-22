@@ -59,7 +59,14 @@ final class ModelCall {
     private const REAP_SECONDS = 10.0;
     private const STDERR_BYTES = 400;
 
-    /** the processes of the CLI running now */
+    /** how many processes may wait for a call that is expected, and for how long */
+    private const MAX_AHEAD = 2;
+    private const AHEAD_SECONDS = 60.0;
+
+    /** @var array<string, Child> processes started for a call that is expected, by what the call must be */
+    private array $ahead = [];
+    private bool $stopped = false;
+    /** the processes of the CLI that serve a call now */
     private int $held = 0;
     /** @var list<DeferredFuture<mixed>> the calls that wait for a place, in the order they came */
     private array $waiting = [];
@@ -95,9 +102,13 @@ final class ModelCall {
         // the application went away while the request was read: nothing starts for it
         $cancellation->throwIfRequested();
         $times ??= new CallTimes();
+        $child = $this->claim($request, $oauthToken);
         try {
             $this->take(new CompositeCancellation($cancellation, new TimeoutCancellation($this->queueSeconds)));
         } catch (CancelledException $e) {
+            if ($child !== null) {
+                $this->discard($child);
+            }
             if ($cancellation->isRequested()) {
                 throw $e;
             }
@@ -113,14 +124,32 @@ final class ModelCall {
         $times->mark('place');
         try {
             $cancellation->throwIfRequested();
-            // after the wait for a place: calls that ran meanwhile may have crossed the limit
-            $this->limits->admit($oauthToken, $policy, $reserve);
-            $times->mark('limits');
+            // processes that wait for their call give way to a call that is here
+            while ($this->ahead !== [] && $this->held + count($this->ahead) > $this->maxConcurrent) {
+                $this->discard($this->ahead[array_key_first($this->ahead)]);
+            }
+            // after the wait for a place: calls that ran meanwhile may have crossed the limit. What is known refuses
+            // before the CLI starts; a question to the CLI goes on beside the start, and the request waits for it
+            $gate = null;
+            if ($this->limits->settled($oauthToken, $policy)) {
+                $this->limits->admit($oauthToken, $policy, $reserve);
+                $times->mark('limits');
+            } else {
+                $gate = function () use ($oauthToken, $policy, $reserve, $times): void {
+                    $this->limits->admit($oauthToken, $policy, $reserve);
+                    $times->mark('limits');
+                };
+            }
             $observe = function (array $event) use ($oauthToken, $policy, $reserve): ?array {
                 return $this->limits->observeEvent($oauthToken, $event, $policy, $reserve);
             };
-            return $this->start($request, $oauthToken, $cancellation, $free, $observe, $times);
+            $serving = $child;
+            $child = null;
+            return $this->start($request, $oauthToken, $cancellation, $free, $observe, $times, $serving, $gate);
         } catch (\Throwable $e) {
+            if ($child !== null) {
+                $this->discard($child);
+            }
             // the call did not start, or failed before its answer: the place is free at once
             $free();
             throw $e;
@@ -163,11 +192,97 @@ final class ModelCall {
      * @throws CallFailed
      * @throws CancelledException
      */
-    private function start(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, \Closure $free, \Closure $observe, CallTimes $times): Answer {
-        $admission = new Admission($request->names, $times);
+    private function start(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, \Closure $free, \Closure $observe, CallTimes $times, ?Child $child, ?\Closure $gate): Answer {
+        try {
+            $child ??= $this->launch($request, $oauthToken, $times);
+        } catch (Throwable $e) {
+            if (!$e instanceof RefusedEnvironment) {
+                $this->logger->error('claude-code: the CLI did not start', ['error' => $e::class]);
+            }
+            throw new CallFailed(503, 'api_error', $e instanceof RefusedEnvironment ? $e->getMessage() : 'Claude Code could not be started.');
+        }
+        $process = $child->process;
+        $dir = $child->dir;
+        $times->mark('spawned');
+        $admission = new Admission($request->names, $times, $child->route);
         $admission->queried = self::plainObjects($request->frames[count($request->frames) - 1]['message']['content']);
-        $admission->oneShot = $request->manifest === [] && count($request->frames) === 1;
-        $relay = $this->relay->admit($admission);
+        $admission->oneShot = self::oneShot($request);
+        if ($gate !== null) {
+            $admission->gate = async(static function () use ($gate, $admission, $child): bool {
+                try {
+                    $gate();
+                    return true;
+                } catch (CallFailed $e) {
+                    $admission->refusal = $e;
+                    $child->kill();
+                    return false;
+                }
+            });
+            $admission->gate->ignore();
+        }
+        // from here on, and not before, a request of this process may leave
+        $this->relay->admit($admission);
+        $stderr = $child->stderr;
+        $outcome = new Outcome();
+        // the application may go away at any moment of the call, also in the middle of an answer: the CLI is stopped,
+        // and with it the permit and the request to the API — nothing is paid for an answer nobody reads
+        $subscription = $cancellation->subscribe(static fn() => self::kill($process));
+        $drive = async(function () use ($child, $request, $oauthToken, $outcome, $admission, $dir, $cancellation, $subscription, $free, $observe, $times): bool {
+            try {
+                $this->drive($child, $request, $outcome, $observe, $times);
+            } finally {
+                $free();
+                $times->mark('exit');
+                $this->logger->info('claude-code: a call', ['model' => $request->native, 'frames' => count($request->frames), 'tools' => count($request->manifest), 'status' => $admission->status, 'ms' => $times->all()]);
+                $cancellation->unsubscribe($subscription);
+                $this->relay->release($admission);
+                $this->remove($dir);
+            }
+            if ($admission->capture->stoppedForTools()) {
+                $this->expect($request, $oauthToken);
+            }
+            return false;
+        });
+        try {
+            Future\awaitFirst([$admission->answering(), $drive], $cancellation);
+        } catch (CancelledException $e) {
+            self::kill($process);
+            throw $e;
+        }
+        if ($admission->status !== 200 || !$admission->answering()->isComplete()) {
+            self::kill($process);
+            if ($admission->refusal !== null) {
+                throw $admission->refusal;
+            }
+            throw self::failure($admission, $outcome, self::said($stderr));
+        }
+        return new Answer($admission, static function () use ($drive, $process, $admission, $cancellation, $subscription): void {
+            if ($admission->capture->complete()) {
+                // the answer is whole: the end of the request must not stop the CLI before its last words about the limits
+                $cancellation->unsubscribe($subscription);
+            }
+            async(static function () use ($drive, $process): void {
+                try {
+                    $drive->await(new TimeoutCancellation(self::REAP_SECONDS));
+                } catch (Throwable) {
+                    self::kill($process);
+                }
+            })->ignore();
+        });
+    }
+
+    /** Whether nothing will repeat the messages of a call. */
+    private static function oneShot(MessagesRequest $request): bool {
+        return $request->manifest === [] && count($request->frames) === 1;
+    }
+
+    /**
+     * Starts the CLI for a request: its files, its command line, the reading of its output.
+     *
+     * @throws RefusedEnvironment
+     */
+    private function launch(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, ?CallTimes $times = null): Child {
+        $route = Admission::route();
         $dir = $this->tmpDir . '/claude-code-' . bin2hex(random_bytes(8));
         try {
             if (!isDirectory($this->workDir)) {
@@ -203,65 +318,21 @@ final class ModelCall {
             }
             $command = [...$command, '--session-id', $request->sessionId()];
             // a call nothing will repeat keeps its cache five minutes, not an hour: a long entry costs more to write
-            $process = Process::start($command, $this->workDir, $this->cli->env()->call($oauthToken, $relay, $request->maxTokens, $admission->oneShot ? '5m' : null));
+            $process = Process::start($command, $this->workDir, $this->cli->env()->call($oauthToken, $this->relay->address($route), $request->maxTokens, self::oneShot($request) ? '5m' : null));
         } catch (Throwable $e) {
-            $this->relay->release($admission);
             $this->remove($dir);
-            if (!$e instanceof RefusedEnvironment) {
-                $this->logger->error('claude-code: the CLI did not start', ['error' => $e::class]);
-            }
-            throw new CallFailed(503, 'api_error', $e instanceof RefusedEnvironment ? $e->getMessage() : 'Claude Code could not be started.');
-        }
-        $times->mark('spawned');
-        $stderr = async(static fn(): string => self::head($process->getStderr()));
-        $outcome = new Outcome();
-        // the application may go away at any moment of the call, also in the middle of an answer: the CLI is stopped,
-        // and with it the permit and the request to the API — nothing is paid for an answer nobody reads
-        $subscription = $cancellation->subscribe(static fn() => self::kill($process));
-        $drive = async(function () use ($process, $request, $outcome, $admission, $dir, $cancellation, $subscription, $free, $observe, $times): bool {
-            try {
-                $this->drive($process, $request, $outcome, $observe, $times);
-            } finally {
-                $free();
-                $times->mark('exit');
-                $this->logger->info('claude-code: a call', ['model' => $request->native, 'frames' => count($request->frames), 'tools' => count($request->manifest), 'status' => $admission->status, 'ms' => $times->all()]);
-                $cancellation->unsubscribe($subscription);
-                $this->relay->release($admission);
-                $this->remove($dir);
-            }
-            return false;
-        });
-        try {
-            Future\awaitFirst([$admission->answering(), $drive], $cancellation);
-        } catch (CancelledException $e) {
-            self::kill($process);
             throw $e;
         }
-        if ($admission->status !== 200 || !$admission->answering()->isComplete()) {
-            self::kill($process);
-            throw self::failure($admission, $outcome, self::said($stderr));
-        }
-        return new Answer($admission, static function () use ($drive, $process): void {
-            async(static function () use ($drive, $process): void {
-                try {
-                    $drive->await(new TimeoutCancellation(self::REAP_SECONDS));
-                } catch (Throwable) {
-                    self::kill($process);
-                }
-            })->ignore();
-        });
-    }
-
-    /** @param \Closure(array<array-key, mixed>): ?array{using: bool, resetsAt: ?float} $observe */
-    private function drive(Process $process, MessagesRequest $request, Outcome $outcome, \Closure $observe, CallTimes $times): void {
         /** @var Queue<array<array-key, mixed>> $events */
         $events = new Queue();
-        async(static function () use ($process, $events, $times): void {
+        /** @var ?Child $own the process this reading belongs to, known once it is made */
+        $own = null;
+        async(static function () use ($process, $events, &$own): void {
             try {
                 $pending = '';
                 $stdout = $process->getStdout();
                 while (($chunk = $stdout->read()) !== null) {
-                    $times->mark('ready');
+                    $own?->times?->mark('ready');
                     $pending .= $chunk;
                     while (($end = strpos($pending, "\n")) !== false) {
                         $line = trim(substr($pending, 0, $end));
@@ -284,6 +355,96 @@ final class ModelCall {
                 }
             }
         })->ignore();
+        $child = new Child($process, $dir, $route, async(static fn(): string => self::head($process->getStderr())), $events->iterate());
+        $child->times = $times;
+        $own = $child;
+        return $child;
+    }
+
+    /**
+     * Starts the CLI for the next call of a loop of tools and gives it the history that call will repeat: the answer
+     * asked for tools, so their results follow in seconds. The last reply is left out — it may come back changed.
+     *
+     * spec: services/claude-code/BRIEF.md#процесс-впрок
+     */
+    private function expect(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken): void {
+        $key = Child::key($request, $oauthToken);
+        if (!$this->room($key)) {
+            return;
+        }
+        try {
+            $child = $this->launch($request, $oauthToken);
+        } catch (Throwable) {
+            return;
+        }
+        if (!$this->room($key)) {
+            // while it started, the places were taken or the service began to stop
+            $this->discard($child);
+            return;
+        }
+        $child->history = Child::lines($request);
+        $this->ahead[$key] = $child;
+        $child->watch = EventLoop::delay(self::AHEAD_SECONDS, fn() => $this->discard($child));
+        $child->feeding = async(static fn() => $child->give($child->history, static function (): void {}));
+        $child->feeding->ignore();
+    }
+
+    /**
+     * Whether one more process may wait for its call: only on a place no call needs.
+     *
+     * @phpstan-impure
+     */
+    private function room(string $key): bool {
+        return !$this->stopped && !isset($this->ahead[$key]) && $this->waiting === []
+            && count($this->ahead) < self::MAX_AHEAD && $this->held + count($this->ahead) < $this->maxConcurrent;
+    }
+
+    /** The process that waits for this call; null — none fits, and one of another history is put away. */
+    private function claim(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken): ?Child {
+        if ($this->ahead === []) {
+            return null;
+        }
+        $key = Child::key($request, $oauthToken);
+        $child = $this->ahead[$key] ?? null;
+        if ($child === null) {
+            return null;
+        }
+        unset($this->ahead[$key]);
+        EventLoop::cancel($child->watch);
+        if (!$child->process->isRunning() || array_slice(Child::lines($request), 0, count($child->history)) !== $child->history) {
+            $this->discard($child);
+            return null;
+        }
+        return $child;
+    }
+
+    /** A process no call will use: stopped, and its files removed. */
+    private function discard(Child $child): void {
+        $this->ahead = array_filter($this->ahead, static fn(Child $other): bool => $other !== $child);
+        EventLoop::cancel($child->watch);
+        $child->kill();
+        async(function () use ($child): void {
+            try {
+                $child->process->join(new TimeoutCancellation(5.0));
+            } catch (Throwable) {
+                // the signal was sent: init reaps it
+            }
+            $this->remove($child->dir);
+        })->ignore();
+    }
+
+    /** The service stops: nothing waits for a call any more. */
+    public function stop(): void {
+        $this->stopped = true;
+        foreach ($this->ahead as $child) {
+            $this->discard($child);
+        }
+    }
+
+    /** @param \Closure(array<array-key, mixed>): ?array{using: bool, resetsAt: ?float} $observe */
+    private function drive(Child $child, MessagesRequest $request, Outcome $outcome, \Closure $observe, CallTimes $times): void {
+        $process = $child->process;
+        $child->times = $times;
         $watch = '';
         $touch = function () use (&$watch, $process, $outcome): void {
             if ($watch !== '') {
@@ -296,28 +457,12 @@ final class ModelCall {
         };
         try {
             $touch();
-            $iterator = $events->iterate();
+            $iterator = $child->events;
+            $child->feeding?->await();
+            $child->give(Child::lines($request), $touch);
             $stdin = $process->getStdin();
-            $last = count($request->frames) - 1;
-            foreach ($request->frames as $index => $frame) {
-                // an earlier reply of the user is history: the CLI takes it without asking the model
-                $replayed = $frame['type'] === 'user' && $index < $last;
-                $stdin->write(json_encode($replayed ? [...$frame, 'shouldQuery' => false] : $frame, MessagesRequest::JSON) . "\n");
-                $touch();
-                while ($replayed) {
-                    if (!$iterator->continue()) {
-                        throw new RuntimeException('Claude Code exited before it took the history');
-                    }
-                    $touch();
-                    $event = $iterator->getValue();
-                    if (($event['type'] ?? null) === 'result') {
-                        if (($event['num_turns'] ?? null) !== 0 || ($event['is_error'] ?? false) !== false) {
-                            throw new RuntimeException('Claude Code did not take the history as a replay');
-                        }
-                        break;
-                    }
-                }
-            }
+            $stdin->write(json_encode($request->frames[count($request->frames) - 1], MessagesRequest::JSON) . "\n");
+            $touch();
             $times->mark('taken');
             $stdin->end();
             while ($iterator->continue()) {

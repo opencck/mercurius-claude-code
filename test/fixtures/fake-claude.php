@@ -92,6 +92,8 @@ if (in_array('-p', $args, true)) {
         exit(0);
     }
     file_put_contents($dir . '/args.json', json_encode($args, JSON_THROW_ON_ERROR));
+    file_put_contents($dir . '/call-env.json', json_encode(getenv(), JSON_THROW_ON_ERROR));
+    file_put_contents($dir . '/starts', '.', FILE_APPEND);
     $system = (string) file_get_contents($option('--system-prompt-file'));
     /** @var array{env: array{CLAUDE_CODE_EXTRA_BODY: string}} $settings */
     $settings = json_decode((string) file_get_contents($option('--settings')), true, 16, JSON_THROW_ON_ERROR);
@@ -171,13 +173,16 @@ if (in_array('-p', $args, true)) {
         if (($frame->type ?? null) !== 'user') {
             continue;
         }
-        if (is_file($dir . '/rate-limit.json')) {
-            // the CLI says in its output how the windows of the plan stand
-            /** @var mixed $info */
-            $info = json_decode((string) file_get_contents($dir . '/rate-limit.json'), true, 16, JSON_THROW_ON_ERROR);
-            $emit(['type' => 'rate_limit_event', 'rate_limit_info' => $info]);
-        }
+        // the CLI says in its output how the windows of the plan stand: after an answer, or when it refuses by itself
+        $windows = static function () use ($dir, $emit): void {
+            if (is_file($dir . '/rate-limit.json')) {
+                /** @var mixed $info */
+                $info = json_decode((string) file_get_contents($dir . '/rate-limit.json'), true, 16, JSON_THROW_ON_ERROR);
+                $emit(['type' => 'rate_limit_event', 'rate_limit_info' => $info]);
+            }
+        };
         if ($mode === 'limit') {
+            $windows();
             // a used-up window: the CLI refuses by itself and sends nothing
             $emit(['type' => 'assistant', 'error' => 'rate_limit', 'message' => ['content' => [['type' => 'text', 'text' => "You've hit your session limit"]]]]);
             $emit(['type' => 'result', 'subtype' => 'success', 'is_error' => true, 'num_turns' => 1]);
@@ -205,6 +210,7 @@ if (in_array('-p', $args, true)) {
             $emit(['type' => 'result', 'subtype' => 'success', 'is_error' => true, 'num_turns' => 1]);
             exit(1);
         }
+        $windows();
         $emit(['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'num_turns' => 1]);
         exit(0);
     }

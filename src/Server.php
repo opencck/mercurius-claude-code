@@ -14,10 +14,13 @@ use Amp\Http\Server\Request;
 use Amp\Http\Server\RequestHandler\ClosureRequestHandler;
 use Amp\Http\Server\Response;
 use Amp\Http\Server\SocketHttpServer;
+use Amp\Socket\BindContext;
 use Amp\Socket\InternetAddress;
 use Psr\Log\LoggerInterface;
 use SensitiveParameter;
 use Throwable;
+
+use function Amp\async;
 
 /**
  * The HTTP side, behind the token of the module. GET /health is open and says what works: the CLI is found and new
@@ -40,12 +43,18 @@ final class Server {
     public const RESERVE_HEADER = 'x-claude-extra-usage-reserve';
     /** seconds an answer of the CLI about itself is reused: a probe starts a process */
     private const STATUS_SECONDS = 30.0;
+    /** seconds a good answer serves a model call while the next one is being asked */
+    private const CALL_STATUS_SECONDS = 600.0;
     private const MAX_BODY = 4096;
     /** a history with images is large; the API itself takes no more than this */
     private const MAX_REQUEST = 32 * 1024 * 1024;
 
     /** @var array<string, array{float, CliStatus}> */
     private array $statuses = [];
+    /** @var array<string, true> the sign-ins being asked about beside a call */
+    private array $probing = [];
+    /** how many times the sign-in changed: an answer asked for before a change is not kept */
+    private int $changes = 0;
 
     public function __construct(
         private readonly ClaudeCli $cli,
@@ -108,7 +117,7 @@ final class Server {
         $token = trim($request->getHeader(self::OAUTH_HEADER) ?? '');
         $token = $token === '' ? null : $token;
         $times = new CallTimes();
-        $status = $this->status($token);
+        $status = $this->status($token, true);
         $times->mark('signed');
         if (!$status->usable()) {
             return self::error(HttpStatus::SERVICE_UNAVAILABLE, 'api_error', $status->detail);
@@ -144,7 +153,7 @@ final class Server {
         } catch (CallFailed $e) {
             if ($e->status === HttpStatus::UNAUTHORIZED) {
                 // the sign-in is gone: the next status must not come from the cache
-                $this->statuses = [];
+                $this->forget();
             }
             $headers = ['content-type' => 'application/json', ...$e->headers];
             if ($e->body !== null) {
@@ -192,6 +201,12 @@ final class Server {
         ]);
     }
 
+    /** The sign-in changed: what was known about it, and what is being asked, is not true any more. */
+    private function forget(): void {
+        $this->statuses = [];
+        $this->changes++;
+    }
+
     private function loginStart(): Response {
         try {
             return self::json(HttpStatus::OK, ['url' => $this->login->start(), 'wait_seconds' => (int) Login::WAIT]);
@@ -214,7 +229,7 @@ final class Server {
         } catch (LoginFailed $e) {
             return self::error(HttpStatus::CONFLICT, 'invalid_request_error', $e->getMessage());
         }
-        $this->statuses = [];
+        $this->forget();
         if (!$taken) {
             return self::error(HttpStatus::UNPROCESSABLE_ENTITY, 'authentication_error', 'Claude Code did not take the code: start the sign-in again.');
         }
@@ -225,17 +240,42 @@ final class Server {
     private function logout(): Response {
         $this->login->cancel();
         $this->cli->logout();
-        $this->statuses = [];
+        $this->forget();
         return self::json(HttpStatus::OK, ['auth' => $this->status(null)->auth]);
     }
 
-    private function status(#[SensitiveParameter] ?string $oauthToken): CliStatus {
+    /**
+     * How a request would sign in. A probe starts a process twice, so a call takes what was known up to ten minutes ago
+     * and the probe goes on beside it: a sign-in that is gone is refused by the API, and that forgets what was known.
+     *
+     * @param bool $call for a model call: a good answer may be older
+     */
+    private function status(#[SensitiveParameter] ?string $oauthToken, bool $call = false): CliStatus {
         $key = $oauthToken === null ? '' : hash('sha256', $oauthToken);
         $now = microtime(true);
+        $known = $this->statuses[$key] ?? null;
+        if ($call && $known !== null && $now - $known[0] >= self::STATUS_SECONDS && $now - $known[0] < self::CALL_STATUS_SECONDS && $known[1]->usable() && $known[1]->signedIn()) {
+            if (!isset($this->probing[$key])) {
+                $this->probing[$key] = true;
+                async(function () use ($oauthToken, $key): void {
+                    try {
+                        $this->status($oauthToken);
+                    } finally {
+                        unset($this->probing[$key]);
+                    }
+                })->ignore();
+            }
+            return $known[1];
+        }
         if (isset($this->statuses[$key]) && $now - $this->statuses[$key][0] < self::STATUS_SECONDS) {
             return $this->statuses[$key][1];
         }
+        $changes = $this->changes;
         $status = $this->cli->status($oauthToken);
+        if ($changes !== $this->changes) {
+            // a sign-in or a sign-out came meanwhile: this answer is about what was before it
+            return $status;
+        }
         if (count($this->statuses) > 16) {
             $this->statuses = [];
         }
@@ -253,7 +293,8 @@ final class Server {
             connectionLimitPerIp: 64,
             httpDriverFactory: new DefaultHttpDriverFactory($this->logger, streamTimeout: 900, connectionTimeout: 900, bodySizeLimit: self::MAX_REQUEST),
         );
-        $server->expose(new InternetAddress($host, $port));
+        // an event of an answer goes on as it comes, not held back for the acknowledgment of the one before
+        $server->expose(new InternetAddress($host, $port), (new BindContext())->withTcpNoDelay());
         $server->start(new ClosureRequestHandler($this->respond(...)), new DefaultErrorHandler());
         return $server;
     }

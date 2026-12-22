@@ -29,6 +29,11 @@ final class Capture {
 
     public function __construct(private readonly ToolNames $names) {}
 
+    /** The answer is whole and asks for tools: another call of the same conversation follows. */
+    public function stoppedForTools(): bool {
+        return $this->complete && ($this->head->stop_reason ?? null) === 'tool_use';
+    }
+
     public function complete(): bool {
         return $this->complete;
     }

@@ -30,6 +30,10 @@ final class Admission {
     /** @var ?DeferredFuture<null> the application waits for the next event */
     private ?DeferredFuture $waiting = null;
     public readonly CallTimes $times;
+    /** @var ?\Amp\Future<bool> whether the limits let the request go; null — already checked */
+    public ?\Amp\Future $gate = null;
+    /** why the limits did not let the request go */
+    public ?CallFailed $refusal = null;
     public bool $used = false;
     public int $denied = 0;
     public ?int $status = null;
@@ -53,12 +57,17 @@ final class Admission {
     private readonly DeferredFuture $answering;
     private readonly DeferredCancellation $cancellation;
 
-    public function __construct(ToolNames $names, ?CallTimes $times = null) {
+    public function __construct(ToolNames $names, ?CallTimes $times = null, ?string $route = null) {
         $this->times = $times ?? new CallTimes();
-        $this->route = bin2hex(random_bytes(24));
+        $this->route = $route ?? self::route();
         $this->capture = new Capture($names);
         $this->answering = new DeferredFuture();
         $this->cancellation = new DeferredCancellation();
+    }
+
+    /** The secret part of the address of one call. */
+    public static function route(): string {
+        return bin2hex(random_bytes(24));
     }
 
     /** @return Future<true> completes when the API started an answer */
