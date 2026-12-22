@@ -107,7 +107,9 @@ final class Server {
     private function messages(Request $request): Response {
         $token = trim($request->getHeader(self::OAUTH_HEADER) ?? '');
         $token = $token === '' ? null : $token;
+        $times = new CallTimes();
         $status = $this->status($token);
+        $times->mark('signed');
         if (!$status->usable()) {
             return self::error(HttpStatus::SERVICE_UNAVAILABLE, 'api_error', $status->detail);
         }
@@ -120,11 +122,12 @@ final class Server {
         } catch (RequestRejected $e) {
             return self::error(HttpStatus::BAD_REQUEST, 'invalid_request_error', $e->getMessage());
         }
+        $times->mark('read');
         // the application went away: the CLI of its call is stopped, the request is not paid for nothing
         $gone = new DeferredCancellation();
         $request->getClient()->onClose($gone->cancel(...));
         try {
-            $answer = $this->calls->run($call, $token, $gone->getCancellation(), Limits::policy($request->getHeader(self::EXTRA_USAGE_HEADER)), Limits::reserve($request->getHeader(self::RESERVE_HEADER)));
+            $answer = $this->calls->run($call, $token, $gone->getCancellation(), Limits::policy($request->getHeader(self::EXTRA_USAGE_HEADER)), Limits::reserve($request->getHeader(self::RESERVE_HEADER)), $times);
             $headers = $answer->requestId === null ? [] : ['request-id' => $answer->requestId];
             if ($call->stream) {
                 // the source of the cancellation lives as long as the stream: destroyed, it would cancel the call

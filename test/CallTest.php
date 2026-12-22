@@ -72,7 +72,7 @@ final class CallTest extends AsyncTestCase {
     }
 
     /** @param positive-int $concurrent */
-    private function server(float $idle = 30.0, int $concurrent = 4, float $queue = 30.0): Server {
+    private function server(float $idle = 30.0, int $concurrent = 4, float $queue = 30.0, ?\Psr\Log\LoggerInterface $logger = null): Server {
         $api = SocketHttpServer::createForDirectAccess(new NullLogger(), enableCompression: false);
         $api->expose(new InternetAddress('127.0.0.1', 0));
         $api->start(new ClosureRequestHandler(function (Request $request): Response {
@@ -96,7 +96,7 @@ final class CallTest extends AsyncTestCase {
         $this->relay = new Relay(new NullLogger(), 'http://' . $api->getServers()[0]->getAddress()->toString(), 10.0);
         $usage = new Usage($cli, $this->relay, $this->dir . '/work');
         $limits = new Limits($usage->fetch(...));
-        $calls = new ModelCall($cli, $this->relay, $limits, $this->dir . '/tmp', $this->dir . '/work', new NullLogger(), $idle, $concurrent, $queue);
+        $calls = new ModelCall($cli, $this->relay, $limits, $this->dir . '/tmp', $this->dir . '/work', $logger ?? new NullLogger(), $idle, $concurrent, $queue);
         return new Server($cli, new Login($cli), $calls, $usage, $limits, self::TOKEN, new NullLogger());
     }
 
@@ -198,6 +198,29 @@ final class CallTest extends AsyncTestCase {
         self::assertSame(['claude-sonnet-5-5[1m]', 512, 'You are Mercurius.', []], [$sent['body']['model'], $sent['body']['max_tokens'], $sent['body']['system'], $sent['body']['tools']]);
         self::assertSame([['role' => 'user', 'content' => [['type' => 'text', 'text' => 'Hi']]]], $sent['body']['messages']);
         self::assertFileDoesNotExist($this->dir . '/mcp.json', 'no tools — no inert server');
+    }
+
+    /** spec: services/claude-code/BRIEF.md#время-вызова */
+    public function testACallSaysWhereItsTimeWentAndNothingOfItsText(): void {
+        /** @var \ArrayObject<int, string> $lines */
+        $lines = new \ArrayObject();
+        $logger = new \Mercurius\ClaudeCode\StderrLogger(static function (string $line) use ($lines): void {
+            $lines->append($line);
+        });
+        $logger->info('a library quotes a header', ['authorization' => 'secret']);
+        $server = $this->server(logger: $logger);
+        $this->script = [['status' => 200, 'body' => self::sse(self::text('Done'))]];
+        buffer($this->call($server, ['model' => 'claude-sonnet-5-5', 'max_tokens' => 512, 'stream' => true, 'messages' => [['role' => 'user', 'content' => 'a private text']]])->getBody());
+        \Amp\delay(1.0);
+
+        self::assertCount(1, $lines);
+        $line = $lines[0] ?? '';
+        self::assertStringNotContainsString('private', $line);
+        /** @var array{ms: array<string, int>, frames: int} $data */
+        $data = json_decode(substr($line, (int) strpos($line, '{')), true, 8, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $data['frames']);
+        self::assertSame(\Mercurius\ClaudeCode\CallTimes::STEPS, array_keys($data['ms']));
+        self::assertLessThanOrEqual($data['ms']['end'], $data['ms']['request']);
     }
 
     public function testTheChildOfACallKnowsOnlyTheRelayAndLeavesNothingBehind(): void {

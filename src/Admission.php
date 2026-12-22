@@ -29,6 +29,7 @@ final class Admission {
     private bool $ended = false;
     /** @var ?DeferredFuture<null> the application waits for the next event */
     private ?DeferredFuture $waiting = null;
+    public readonly CallTimes $times;
     public bool $used = false;
     public int $denied = 0;
     public ?int $status = null;
@@ -52,7 +53,8 @@ final class Admission {
     private readonly DeferredFuture $answering;
     private readonly DeferredCancellation $cancellation;
 
-    public function __construct(ToolNames $names) {
+    public function __construct(ToolNames $names, ?CallTimes $times = null) {
+        $this->times = $times ?? new CallTimes();
         $this->route = bin2hex(random_bytes(24));
         $this->capture = new Capture($names);
         $this->answering = new DeferredFuture();
@@ -121,6 +123,7 @@ final class Admission {
         if ($this->ended) {
             return;
         }
+        $this->times->mark('first');
         $this->frames[] = $frame;
         $this->wake();
     }
@@ -143,6 +146,7 @@ final class Admission {
             return;
         }
         $this->ended = true;
+        $this->times->mark('end');
         if (!$this->capture->complete()) {
             $this->cut = new CallFailed(502, 'api_error', 'The answer of the API ended before it was complete' . ($this->failure === null ? '' : ' (' . $this->failure . ')'));
         }

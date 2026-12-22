@@ -125,6 +125,7 @@ final class Relay {
         if (!$admission->admit()) {
             return self::error(HttpStatus::BAD_REQUEST, 'invalid_request_error', self::CONSUMED);
         }
+        $admission->times->mark('request');
         try {
             $payload = $request->getBody()->buffer($admission->cancellation(), self::MAX_BODY);
             // spec: brief/models.md#лимиты-подписки-и-переход-на-модель-категории — the prefix the next request repeats keeps its cache
@@ -141,11 +142,13 @@ final class Relay {
             $outgoing->setBodySizeLimit(self::MAX_BODY);
             $outgoing->setTransferTimeout(3600.0);
             $outgoing->setInactivityTimeout($this->idleSeconds);
+            $admission->times->mark('sent');
             $response = $this->client->request($outgoing, $admission->cancellation());
         } catch (Throwable $e) {
             $admission->failure = self::kind($e);
             return self::error(HttpStatus::BAD_GATEWAY, 'api_error', 'The relay could not reach the API.');
         }
+        $admission->times->mark('status');
         $status = $response->getStatus();
         $admission->status = $status;
         $admission->requestId = $response->getHeader('request-id') ?? $response->getHeader('x-request-id');

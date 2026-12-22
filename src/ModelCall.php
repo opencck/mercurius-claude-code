@@ -87,12 +87,14 @@ final class ModelCall {
      * @param ?string $oauthToken the token of `claude setup-token` the application sent with the request
      * @param string $policy the owner's word about paid use beyond the plan: stop, allow or notify
      * @param float $reserve the percent of a window at which `stop` refuses
+     * @param ?CallTimes $times when the call passed its steps, started where the request came in
      * @throws CallFailed
      * @throws CancelledException
      */
-    public function run(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, string $policy = Limits::STOP, float $reserve = 100.0): Answer {
+    public function run(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, string $policy = Limits::STOP, float $reserve = 100.0, ?CallTimes $times = null): Answer {
         // the application went away while the request was read: nothing starts for it
         $cancellation->throwIfRequested();
+        $times ??= new CallTimes();
         try {
             $this->take(new CompositeCancellation($cancellation, new TimeoutCancellation($this->queueSeconds)));
         } catch (CancelledException $e) {
@@ -108,14 +110,16 @@ final class ModelCall {
                 $this->give();
             }
         };
+        $times->mark('place');
         try {
             $cancellation->throwIfRequested();
             // after the wait for a place: calls that ran meanwhile may have crossed the limit
             $this->limits->admit($oauthToken, $policy, $reserve);
+            $times->mark('limits');
             $observe = function (array $event) use ($oauthToken, $policy, $reserve): ?array {
                 return $this->limits->observeEvent($oauthToken, $event, $policy, $reserve);
             };
-            return $this->start($request, $oauthToken, $cancellation, $free, $observe);
+            return $this->start($request, $oauthToken, $cancellation, $free, $observe, $times);
         } catch (\Throwable $e) {
             // the call did not start, or failed before its answer: the place is free at once
             $free();
@@ -159,8 +163,8 @@ final class ModelCall {
      * @throws CallFailed
      * @throws CancelledException
      */
-    private function start(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, \Closure $free, \Closure $observe): Answer {
-        $admission = new Admission($request->names);
+    private function start(MessagesRequest $request, #[\SensitiveParameter] ?string $oauthToken, Cancellation $cancellation, \Closure $free, \Closure $observe, CallTimes $times): Answer {
+        $admission = new Admission($request->names, $times);
         $admission->queried = self::plainObjects($request->frames[count($request->frames) - 1]['message']['content']);
         $admission->oneShot = $request->manifest === [] && count($request->frames) === 1;
         $relay = $this->relay->admit($admission);
@@ -208,16 +212,19 @@ final class ModelCall {
             }
             throw new CallFailed(503, 'api_error', $e instanceof RefusedEnvironment ? $e->getMessage() : 'Claude Code could not be started.');
         }
+        $times->mark('spawned');
         $stderr = async(static fn(): string => self::head($process->getStderr()));
         $outcome = new Outcome();
         // the application may go away at any moment of the call, also in the middle of an answer: the CLI is stopped,
         // and with it the permit and the request to the API — nothing is paid for an answer nobody reads
         $subscription = $cancellation->subscribe(static fn() => self::kill($process));
-        $drive = async(function () use ($process, $request, $outcome, $admission, $dir, $cancellation, $subscription, $free, $observe): bool {
+        $drive = async(function () use ($process, $request, $outcome, $admission, $dir, $cancellation, $subscription, $free, $observe, $times): bool {
             try {
-                $this->drive($process, $request, $outcome, $observe);
+                $this->drive($process, $request, $outcome, $observe, $times);
             } finally {
                 $free();
+                $times->mark('exit');
+                $this->logger->info('claude-code: a call', ['model' => $request->native, 'frames' => count($request->frames), 'tools' => count($request->manifest), 'status' => $admission->status, 'ms' => $times->all()]);
                 $cancellation->unsubscribe($subscription);
                 $this->relay->release($admission);
                 $this->remove($dir);
@@ -246,14 +253,15 @@ final class ModelCall {
     }
 
     /** @param \Closure(array<array-key, mixed>): ?array{using: bool, resetsAt: ?float} $observe */
-    private function drive(Process $process, MessagesRequest $request, Outcome $outcome, \Closure $observe): void {
+    private function drive(Process $process, MessagesRequest $request, Outcome $outcome, \Closure $observe, CallTimes $times): void {
         /** @var Queue<array<array-key, mixed>> $events */
         $events = new Queue();
-        async(static function () use ($process, $events): void {
+        async(static function () use ($process, $events, $times): void {
             try {
                 $pending = '';
                 $stdout = $process->getStdout();
                 while (($chunk = $stdout->read()) !== null) {
+                    $times->mark('ready');
                     $pending .= $chunk;
                     while (($end = strpos($pending, "\n")) !== false) {
                         $line = trim(substr($pending, 0, $end));
@@ -310,6 +318,7 @@ final class ModelCall {
                     }
                 }
             }
+            $times->mark('taken');
             $stdin->end();
             while ($iterator->continue()) {
                 $touch();

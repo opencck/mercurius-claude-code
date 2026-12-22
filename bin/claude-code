@@ -21,10 +21,10 @@ use Mercurius\ClaudeCode\ModelCall;
 use Mercurius\ClaudeCode\Relay;
 use Mercurius\ClaudeCode\RefusedEnvironment;
 use Mercurius\ClaudeCode\Server;
+use Mercurius\ClaudeCode\StderrLogger;
 use Mercurius\ClaudeCode\Usage;
 use Mercurius\Connectors\RouteException;
 use Mercurius\Connectors\RouteFactory;
-use Psr\Log\NullLogger;
 
 use function Amp\trapSignal;
 
@@ -54,7 +54,7 @@ if (!is_dir($configDir) || !is_writable($configDir)) {
     fwrite(STDERR, sprintf("%s is not a folder the service can write to (run the container as the owner of the folder)\n", $configDir));
     exit(78);
 }
-$logger = new NullLogger();
+$logger = new StderrLogger();
 // one route for both legs: the relay's request to the API and what the CLI sends by itself
 $routes = ['vless' => trim((string) getenv('VLESS_URI')), 'proxy' => trim((string) getenv('CLAUDE_CODE_PROXY'))];
 // the word direct in CLAUDE_CODE_PROXY keeps the service off every route, the VLESS of the installation too
