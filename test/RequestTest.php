@@ -20,12 +20,16 @@ final class RequestTest extends TestCase {
         return MessagesRequest::parse(json_encode($body, JSON_THROW_ON_ERROR));
     }
 
-    public function testAModelGetsTheLongWindowOnlyWhenItIsPinnedWithOne(): void {
-        self::assertSame('claude-sonnet-5-5[1m]', Models::native('sonnet'));
+    public function testAModelGetsTheLongWindowOfItsPinOrOfItsFamily(): void {
+        self::assertSame(['claude-sonnet-5-6[1m]', 'claude-opus-5-6[1m]'], [Models::native('sonnet'), Models::native('opus')]);
         self::assertSame('claude-sonnet-5-5[1m]', Models::native('sonnet-5.5'));
         self::assertSame('claude-opus-5-5[1m]', Models::native('claude-opus-5-5[1m]'));
         self::assertSame('claude-haiku-4-5-20251001', Models::native('haiku-4-5'));
         self::assertSame('claude-next-9', Models::native('claude-next-9'), 'an unknown model goes as it was named');
+        self::assertSame(['claude-opus-5-9[1m]', 'claude-opus-6[1m]'], [Models::native('claude-opus-5-9'), Models::native('claude-opus-6[1m]')], 'a version newer than the table has the window of its family');
+        self::assertSame(['claude-opus-4-7', 'claude-haiku-4-6', 'claude-mythos-6'], array_map(Models::native(...), ['claude-opus-4-7', 'claude-haiku-4-6', 'claude-mythos-6']));
+        self::assertSame([false, false, false], array_map(Models::acceptsThinkingDisable(...), ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-6']));
+        self::assertTrue(Models::acceptsThinkingDisable('claude-sonnet-5'));
         self::assertFalse(Models::acceptsThinkingDisable('fable'));
         self::assertTrue(Models::acceptsThinkingDisable('claude-opus-5'));
         self::assertFalse(Models::supportsAdaptiveThinking('claude-haiku-4-5'));

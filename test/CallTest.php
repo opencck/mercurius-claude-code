@@ -638,6 +638,7 @@ final class CallTest extends AsyncTestCase {
         $models = self::json($this->server()->respond($request));
         $ids = array_column($models['data'], 'context_window', 'id');
         self::assertSame(1_000_000, $ids['claude-sonnet-5-5'] ?? null);
+        self::assertSame([1_000_000, 1_000_000], [$ids['claude-opus-5-6'] ?? null, $ids['claude-sonnet-5-6'] ?? null]);
         self::assertSame(200_000, $ids['claude-haiku-4-5-20251001'] ?? null);
         self::assertArrayNotHasKey('claude-mythos-5-2', $ids, 'a model given to accounts one by one is not offered from a table');
     }
